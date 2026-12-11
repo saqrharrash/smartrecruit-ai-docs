@@ -1,4 +1,4 @@
-# Smart HR
+# SmartRecruit AI
 
 > **Live Demo**: https://smart-hr-ai-web.onrender.com — `admin@demo.com` / `password`
 >
