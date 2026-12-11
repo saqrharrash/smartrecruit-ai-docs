@@ -19,44 +19,82 @@ An AI-powered recruitment platform (ATS) — **Laravel 13 + PHP 8.4 + PostgreSQL
 
 ### Features
 
-- **Multi-tenant SaaS** — full data isolation per company (`tenant_id` + enforced global scopes)
+**AI Recruiting Core**
 - **AI CV Pipeline** — upload → text extraction → structured LLM parsing → multi-axis scoring
+- **Per-tenant AI Settings** (`/settings/ai`) — each company picks provider (OpenAI, Anthropic, Gemini, Mistral, Groq, DeepSeek, OpenRouter, xAI, Ollama), primary + fallback models, embeddings model, monthly quota, and a live connection test
 - **Semantic Search** — pgvector embeddings for talent rediscovery & natural-language candidate search
 - **Configurable Scoring Weights** — skills / experience / education / location per job posting
-- **AI Explainability** — every score includes a breakdown, summary, and recommendation
-- **Interview Management** — scheduling, self-scheduling booking portal, automated reminders (24h/1h), `.ics` calendar invites, AI interview prep notes
+- **Score Calibration Loop** — compares AI axis scores of hired vs rejected candidates and applies suggested weight multipliers to future scoring (`/analytics/pipeline`)
+- **AI Explainability** — `/applications/{id}` breaks down every score per axis with strengths, gaps, and red flags
+- **Hallucination Guard** — strips parsed claims with no textual evidence in the CV before scoring
+- **AI Bias Audit** (`/analytics/bias`) — score-distribution analysis by gender/country/source/job with ≥15pt deviation flagging
+- **Post-Interview AI Analysis** — notes/transcript → summary, sentiment, per-axis scores, recommendation
+- **AI Evals** — `php artisan ai:eval-cv` precision/recall benchmarking incl. Gulf Arabic CV fixtures
+
+**Recruitment Workflow**
+- **Multi-tenant SaaS** — full data isolation per company (`tenant_id` + enforced global scopes)
+- **Pipeline Analytics** — funnel conversion, time-to-hire, source quality, per-job hire rates
+- **Approval Workflows** — moving to *offered*/*hired* requires sign-off; pending approvals panel with approve/reject
+- **Talent Pools & Tags** — color-coded pools (`/tags`), filter + assignment on candidates
+- **Bulk Operations** — ZIP CV import (extract → dedup → AI pipeline), bulk stage moves, bulk tagging, bulk reject with decision emails
+- **Custom Fields** — tenant-defined candidate fields (text/number/date/long text)
+- **Interview Scorecards** — 5-criteria 0–5 ratings + recommendation, mirrored to `human_interview_score`
+- **Interview Management** — scheduling, self-scheduling booking portal, automated reminders (24h/1h), `.ics` calendar invites, AI prep notes, Hijri (Umm al-Qura) dates
+- **Email Drip** — daily follow-up for invited candidates >3 days without an interview
+
+**Compliance & Governance**
+- **PDPL Data Subject Portal** — `/candidate/privacy/{token}`: view data, export JSON, manage consents, request full erasure
+- **Audit Trail** — hash-chained append-only logs + searchable viewer (`/audit-logs`)
+- **Consent Records** — PDPL/GDPR consent capture with policy versions, IP, user agent
+- **Credential Verification** — Iqama/National ID/Passport fields with Qiwa/Elm stub verification workflow
+- **Rate Limiting + Honeypot** — public apply endpoint protected (5/IP/tenant/hour + bot trap)
+
+**Gulf Market**
+- **HyperPay Billing** — Mada/Visa/Mastercard/Apple Pay hosted checkout (SAR) with HMAC-verified webhook → plan activation; Stripe remains for international cards
+- **Job-Board Feeds** — public XML feeds for Bayt.com & Naukrigulf (`/feeds/{tenant}/{board}.xml`) with GCC country detection
+- **White-Label Career Portal** — per-tenant logo, brand colors, tagline, custom domain (CNAME), hide-powered-by
+- **Bilingual UI** — full Arabic/English with RTL, Hijri dates, Arabic-first defaults
+
+**Platform**
 - **Omnichannel Notifications** — WhatsApp Cloud API with automatic email fallback + `communication_logs`
-- **Public Career Portal** — `/careers/{tenant-slug}` with PDPL consent capture on application
-- **Billing (Stripe Cashier)** — Starter / Pro / Enterprise plans with per-plan AI quotas
 - **REST API (Sanctum)** — programmatic CV upload, candidate listing, semantic job matching
-- **Real-time Updates** — Reverb broadcasting → Livewire auto-refresh on scoring/parsing events
-- **Bilingual UI** — full Arabic/English with RTL support (`/locale/{locale}` switcher)
-- **Compliance** — hash-chained audit logs, consent records (PDPL/GDPR), data retention policies
+- **Real-time Updates** — Reverb broadcasting → Livewire auto-refresh
 - **AI Cost Tracking** — `llm_usage_logs` records tokens, cost, latency per tenant
-- **AI Evals** — `php artisan ai:eval-cv` precision/recall benchmarking for CV parsing
+- **Durable CV Storage** — `CvStorage` abstraction; set `CV_DISK=s3` for S3/R2/Spaces
+- **Backups** — `php artisan backup:snapshot` weekly JSON export of 11 core tables
 
 ### Architecture
 
 ```
 app/
-├── Livewire/          # UI: Dashboard, Jobs, Candidates, Applications, Interviews, Careers, Billing, Settings
-├── Models/            # Tenant, User, JobPosting, Candidate, JobApplication, Interview, ...
+├── Livewire/          # UI: Dashboard, Jobs, Candidates, Applications, Interviews,
+│                      # Careers, Billing, Settings, AiSettings, Analytics (Pipeline, BiasAudit),
+│                      # Audit, Tags, CandidatePrivacy
+├── Models/            # Tenant, User, JobPosting, Candidate, JobApplication, Interview,
+│                      # Consent, Tag, Approval, CommunicationLog, AuditLog, LlmUsageLog, ...
 │   └── Concerns/      # BelongsToTenant trait + TenantScope (global scope)
 ├── Services/
 │   ├── AI/
-│   │   ├── LLMGateway.php              # all LLM calls: fallback chain + quota + usage logging
+│   │   ├── LLMGateway.php              # all LLM calls: per-tenant config, fallback, quota, usage logging
 │   │   ├── CVTextExtractor.php         # PDF/DOCX/TXT → text (Vision OCR fallback)
 │   │   ├── CVParserService.php         # CV → structured profile (Prism structured output)
-│   │   ├── ScoringService.php          # multi-axis weighted scoring + explainability
+│   │   ├── HallucinationGuard.php      # strips claims with no CV evidence
+│   │   ├── ScoringService.php          # multi-axis weighted scoring + calibration + explainability
 │   │   ├── CandidateSearchService.php  # pgvector hybrid semantic search
 │   │   └── EmbeddingService            # via LLMGateway
+│   ├── Analytics/CalibrationService.php# hired-vs-rejected weight suggestions
+│   ├── Billing/HyperPayGateway.php     # OPP hosted checkout + webhook signature verify
+│   ├── Credentials/                    # Qiwa/Elm verification stubs
+│   ├── Feeds/JobFeedService.php        # Bayt/Naukrigulf XML job feeds
 │   └── AuditLogger.php                 # hash-chained append-only audit
 ├── Jobs/              # ProcessCandidateCV, ScoreApplication, GenerateJobEmbedding,
-│                      # SendApplicationInvite, SendInterviewReminders, GenerateInterviewPrep
-└── Http/Controllers/Api/  # Sanctum-protected REST API v1
+│                      # SendApplicationInvite, SendInterviewReminders, GenerateInterviewPrep,
+│                      # SendCandidateFollowUps
+├── Support/           # CvStorage (local/S3), Hijri (Umm al-Qura)
+└── Http/Controllers/  # Api/ (Sanctum REST), HyperPayWebhookController, JobFeedController
 ```
 
-**Pipeline**: `Upload → dedup (cv_hash) → parse → embed → score → stage transition → notify`
+**Pipeline**: `Upload → dedup (cv_hash) → parse → hallucination guard → embed → score → stage → approval? → notify`
 
 ### Local Setup
 
@@ -86,6 +124,13 @@ php artisan schedule:work                          # reminders + retention (opti
 ```
 
 **Demo account** after `db:seed`: `admin@demo.com` / `password`
+
+**Public endpoints** (no auth):
+- Career portal: `/careers/{tenant-slug}`
+- Interview self-booking: `/interview/book/{token}`
+- Candidate PDPL portal: `/candidate/privacy/{token}`
+- Job-board feeds: `/feeds/{tenant}/bayt.xml`, `/feeds/{tenant}/naukrigulf.xml`
+- Payment webhook: `POST /webhooks/hyperpay`
 
 ### Database — Neon PostgreSQL + pgvector
 
@@ -144,8 +189,10 @@ GET    /api/v1/matches/search?q=...    Natural-language candidate search
 ### Testing
 
 ```bash
-php artisan test          # 8/8 passing — includes tenant isolation coverage
+php artisan test          # 30/30 passing — tenant isolation, PDPL portal, feeds,
+                          # HyperPay webhook, approvals, tags, scorecards, backups
 php artisan ai:eval-cv --tenant=demo-corp --dir=storage/evals/cvs   # AI quality benchmark
+php artisan backup:snapshot    # JSON export of core tables → storage/app/backups
 ```
 
 ### Deployment — Render
@@ -162,21 +209,28 @@ Ready via `Dockerfile` + `render.yaml` Blueprint (live at the demo URL above).
    - `DB_URL` → same Neon string (**direct**, not pooler)
    - `APP_KEY` → copy from the web service if adding worker/scheduler
    - `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` → enables AI parsing/scoring
+   - `HYPERPAY_ENTITY_ID` / `HYPERPAY_ACCESS_TOKEN` / `HYPERPAY_SIGNATURE_SECRET` → Mada/cards billing (SAR)
+   - `CV_DISK=s3` + `AWS_*` → durable CV storage on S3/R2/Spaces (otherwise files are ephemeral)
    - `STRIPE_*`, `WHATSAPP_*` → when needed
 4. Migrations run automatically on boot (`migrate --force` in entrypoint)
 
 **Production notes:**
-- Ephemeral filesystem on free tier — CV uploads are lost on redeploy. Use **Cloudflare R2 / AWS S3** (`FILESYSTEM_DISK=s3`).
+- Ephemeral filesystem on free tier — set `CV_DISK=s3` + `AWS_*` (S3/R2/Spaces) so CVs survive redeploys; `CvStorage` handles remote reads transparently.
 - `BROADCAST_CONNECTION=log` on Render — enable a separate Reverb service for WebSockets.
 - `APP_KEY` regenerates on cold starts in the current setup — set a fixed key in env vars to persist sessions.
+- Horizon requires the `laravel/horizon` package + Redis (paid plan) — `queue:work` is used on free tier.
+- Qiwa/Elm integrations ship as format-validating stubs — live verification needs official partnership API credentials.
+- Custom domains for career portals need a CNAME to the app + the domain set under Settings → Career Portal Branding.
 
 ### Roadmap
 
 - [ ] Google Meet / Zoom Server-to-Server API integration
-- [ ] Stripe webhook → automatic plan sync
-- [ ] SSO/SAML + white-label career portals
-- [ ] Bulk ZIP CV upload
-- [ ] Advanced analytics (time-to-hire, source quality)
+- [ ] Live Qiwa/Elm API credentials (stubs ready)
+- [ ] Horizon + Redis queue monitoring (needs paid plan)
+- [ ] Sentry error tracking (`sentry/sentry-laravel`)
+- [ ] SSO/SAML
+- [ ] PWA / mobile app, keyboard shortcuts, PDF/Excel report exports
+- [ ] Onboarding wizard for new tenants
 
 ---
 
@@ -193,44 +247,89 @@ Ready via `Dockerfile` + `render.yaml` Blueprint (live at the demo URL above).
 
 ### المميزات
 
-- **SaaS متعدد المستأجرين** — عزل كامل للبيانات بين الشركات (`tenant_id` + global scopes إجبارية)
-- **خط معالجة CV بالذكاء الاصطناعي** — رفع → استخراج نص → Parsing منظم (LLM Structured Output) → Scoring متعدد الأبعاد
+**نواة التوظيف بالذكاء الاصطناعي**
+- **خط معالجة CV** — رفع → استخراج نص → Parsing منظم (LLM Structured Output) → Scoring متعدد الأبعاد
+- **إعدادات AI لكل شركة** (`/settings/ai`) — كل مستأجر يختار المزود (OpenAI, Anthropic, Gemini, Mistral, Groq, DeepSeek, OpenRouter, xAI, Ollama) والنموذج الأساسي + الاحتياطي + نموذج الـ embeddings + الحصة الشهرية + اختبار اتصال مباشر
 - **بحث دلالي** — pgvector embeddings للـ Talent Rediscovery والبحث بلغة طبيعية
 - **أوزان تقييم قابلة للضبط** — مهارات / خبرة / تعليم / موقع لكل وظيفة
-- **قابلية تفسير AI** — كل درجة موثقة بـ breakdown + summary + recommendation
-- **إدارة المقابلات** — جدولة + بوابة حجز ذاتي + تذكيرات آلية (24س/1س) + مرفق `.ics` + ملاحظات تحضير AI
+- **حلقة معايرة الدرجات** — يقارن محاور AI للمعينين vs المرفوضين ويطبق معاملات أوزان مقترحة على التقييمات القادمة (`/analytics/pipeline`)
+- **قابلية تفسير AI** — `/applications/{id}` يشرح كل درجة محوراً بمحور مع نقاط القوة والفجوات والعلامات التحذيرية
+- **حارس الهلوسة** — يحذف الادعاءات المستخرجة التي لا دليل نصي عليها في الـ CV قبل التقييم
+- **تدقيق الانحياز** (`/analytics/bias`) — تحليل توزيع الدرجات حسب الجنس/الدولة/المصدر/الوظيفة مع تنبيه عند انحراف ≥15 نقطة
+- **تحليل ما بعد المقابلة** — ملاحظات/نص المقابلة → ملخص + مشاعر + درجات محاور + توصية
+- **تقييم AI** — `php artisan ai:eval-cv` لقياس precision/recall مع عينات CV خليجية عربية
+
+**سير عمل التوظيف**
+- **SaaS متعدد المستأجرين** — عزل كامل للبيانات بين الشركات (`tenant_id` + global scopes إجبارية)
+- **تحليلات خط التوظيف** — تحويل القمع، متوسط وقت التعيين، جودة المصادر، معدلات التعيين لكل وظيفة
+- **سير عمل الاعتمادات** — الانتقال إلى *offered*/*hired* يتطلب موافقة؛ لوحة طلبات معلقة مع اعتماد/رفض
+- **مجموعات المواهب والوسوم** — مجموعات ملونة (`/tags`) مع فلترة وإسناد على المرشحين
+- **عمليات جماعية** — استيراد ZIP للـ CVs (فك → dedup → خط AI)، نقل جماعي للمراحل، وسم جماعي، رفض جماعي مع إيميلات قرار
+- **حقول مخصصة** — حقول مرشحين يعرّفها كل tenant (نص/رقم/تاريخ/نص طويل)
+- **بطاقات تقييم المقابلات** — 5 معايير بتقييم 0–5 + توصية، تنعكس على `human_interview_score`
+- **إدارة المقابلات** — جدولة + بوابة حجز ذاتي + تذكيرات آلية (24س/1س) + مرفق `.ics` + ملاحظات تحضير AI + تواريخ هجرية (أم القرى)
+- **تسلسل بريد المتابعة** — متابعة يومية للمدعوين منذ +3 أيام بدون مقابلة
+
+**الامتثال والحوكمة**
+- **بوابة PDPL للمرشح** — `/candidate/privacy/{token}`: عرض البيانات، تصدير JSON، إدارة الموافقات، طلب المحو الكامل
+- **سجل تدقيق** — logs متسلسلة بـ hash + عارض قابل للبحث (`/audit-logs`)
+- **سجلات الموافقة** — التقاط موافقة PDPL/GDPR مع إصدارات السياسة وIP وuser agent
+- **التحقق من المؤهلات** — حقول إقامة/هوية وطنية/جواز مع سير عمل تحقق Qiwa/Elm (stubs)
+- **حد معدل + honeypot** — حماية بوابة التقديم العامة (5/IP/tenant/ساعة + فخ روبوتات)
+
+**السوق الخليجي**
+- **فوترة HyperPay** — دفع مدى/فيزا/ماستركارد/Apple Pay مستضاف (SAR) مع webhook موقّع HMAC → تفعيل الخطة؛ Stripe للبطاقات الدولية
+- **خلاصات الوظائف** — XML feeds عامة لـ Bayt.com وNaukrigulf (`/feeds/{tenant}/{board}.xml`) مع كشف الدولة خليجياً
+- **بوابة توظيف بعلامة بيضاء** — شعار وألوان وشعار نصي ودومين مخصص (CNAME) وإخفاء Powered by لكل شركة
+- **واجهة ثنائية اللغة** — عربي/إنجليزي كامل مع RTL وتواريخ هجرية وافتراضي عربي
+
+**المنصة**
 - **إشعارات متعددة القنوات** — WhatsApp Cloud API مع fallback تلقائي للبريد + `communication_logs`
-- **بوابة توظيف عامة** — `/careers/{tenant-slug}` مع تسجيل موافقة PDPL عند التقديم
-- **فوترة (Stripe Cashier)** — خطط Starter / Pro / Enterprise مع حصص AI لكل خطة
 - **REST API (Sanctum)** — رفع CV برمجياً، قائمة مرشحين، مطابقة دلالية مع الوظائف
-- **تحديثات لحظية** — بث Reverb → تحديث Livewire تلقائي عند التقييم/التحليل
-- **واجهة ثنائية اللغة** — عربي/إنجليزي كامل مع دعم RTL (`/locale/{locale}`)
-- **امتثال** — سجلات تدقيق متسلسلة بـ hash، سجلات موافقة (PDPL/GDPR)، سياسات الاحتفاظ بالبيانات
+- **تحديثات لحظية** — بث Reverb → تحديث Livewire تلقائي
 - **تتبع تكلفة AI** — `llm_usage_logs` تسجل tokens والتكلفة وزمن الاستجابة لكل مستأجر
-- **تقييم AI** — `php artisan ai:eval-cv` لقياس precision/recall لاستخراج CV
+- **تخزين CV دائم** — `CvStorage` abstraction؛ اضبط `CV_DISK=s3` لـ S3/R2/Spaces
+- **نسخ احتياطي** — `php artisan backup:snapshot` تصدير JSON أسبوعي لـ 11 جدول أساسي
 
 ### المعمارية
 
 ```
 app/
-├── Livewire/          # واجهة: Dashboard, Jobs, Candidates, Applications, Interviews, Careers, Billing, Settings
-├── Models/            # Tenant, User, JobPosting, Candidate, JobApplication, Interview, ...
+├── Livewire/          # واجهة: Dashboard, Jobs, Candidates, Applications, Interviews,
+│                      # Careers, Billing, Settings, AiSettings, Analytics (Pipeline, BiasAudit),
+│                      # Audit, Tags, CandidatePrivacy
+├── Models/            # Tenant, User, JobPosting, Candidate, JobApplication, Interview,
+│                      # Consent, Tag, Approval, CommunicationLog, AuditLog, LlmUsageLog, ...
 │   └── Concerns/      # BelongsToTenant trait + TenantScope (global scope)
 ├── Services/
 │   ├── AI/
-│   │   ├── LLMGateway.php              # كل استدعاءات LLM: fallback + quota + usage logging
+│   │   ├── LLMGateway.php              # كل استدعاءات LLM: إعدادات لكل مستأجر + fallback + quota + usage
 │   │   ├── CVTextExtractor.php         # PDF/DOCX/TXT → نص (Vision OCR fallback)
 │   │   ├── CVParserService.php         # CV → ملف منظم (Prism structured output)
-│   │   ├── ScoringService.php          # تقييم متعدد الأبعاد + قابلية تفسير
+│   │   ├── HallucinationGuard.php      # حذف الادعاءات بلا دليل في الـ CV
+│   │   ├── ScoringService.php          # تقييم متعدد الأبعاد + معايرة + قابلية تفسير
 │   │   ├── CandidateSearchService.php  # بحث دلالي هجين عبر pgvector
 │   │   └── EmbeddingService            # عبر LLMGateway
+│   ├── Analytics/CalibrationService.php# اقتراحات أوزان من بيانات التعيين/الرفض
+│   ├── Billing/HyperPayGateway.php     # دفع مستضاف OPP + تحقق توقيع webhook
+│   ├── Credentials/                    # stubs تحقق Qiwa/Elm
+│   ├── Feeds/JobFeedService.php        # خلاصات وظائف Bayt/Naukrigulf XML
 │   └── AuditLogger.php                 # تدقيق متسلسل append-only
 ├── Jobs/              # ProcessCandidateCV, ScoreApplication, GenerateJobEmbedding,
-│                      # SendApplicationInvite, SendInterviewReminders, GenerateInterviewPrep
-└── Http/Controllers/Api/  # REST API v1 محمي بـ Sanctum
+│                      # SendApplicationInvite, SendInterviewReminders, GenerateInterviewPrep,
+│                      # SendCandidateFollowUps
+├── Support/           # CvStorage (محلي/S3), Hijri (أم القرى)
+└── Http/Controllers/  # Api/ (REST Sanctum), HyperPayWebhookController, JobFeedController
 ```
 
-**خط المعالجة**: `رفع → منع تكرار (cv_hash) → تحليل → embeddings → تقييم → انتقال مرحلة → إشعار`
+**خط المعالجة**: `رفع → منع تكرار (cv_hash) → تحليل → حارس هلوسة → embeddings → تقييم → مرحلة → اعتماد؟ → إشعار`
+
+**نقاط عامة** (بدون تسجيل):
+- بوابة التوظيف: `/careers/{tenant-slug}`
+- حجز المقابلة الذاتي: `/interview/book/{token}`
+- بوابة خصوصية PDPL: `/candidate/privacy/{token}`
+- خلاصات الوظائف: `/feeds/{tenant}/bayt.xml` و`/feeds/{tenant}/naukrigulf.xml`
+- webhook الدفع: `POST /webhooks/hyperpay`
 
 ### التشغيل المحلي
 
@@ -318,8 +417,10 @@ GET    /api/v1/matches/search?q=...    بحث دلالي بلغة طبيعية
 ### الاختبارات
 
 ```bash
-php artisan test          # 8/8 ناجحة — تشمل عزل المستأجرين
+php artisan test          # 30/30 ناجحة — عزل المستأجرين، بوابة PDPL، الخلاصات،
+                          # webhook الدفع، الاعتمادات، الوسوم، بطاقات التقييم، النسخ
 php artisan ai:eval-cv --tenant=demo-corp --dir=storage/evals/cvs   # تقييم جودة AI
+php artisan backup:snapshot    # تصدير JSON للجداول الأساسية → storage/app/backups
 ```
 
 ### النشر على Render
@@ -336,18 +437,25 @@ php artisan ai:eval-cv --tenant=demo-corp --dir=storage/evals/cvs   # تقييم
    - `DB_URL` → نفس رابط Neon (**direct** وليس pooler)
    - `APP_KEY` → انسخه من خدمة الويب عند إضافة worker/scheduler
    - `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` → لتفعيل parsing/scoring
+   - `HYPERPAY_ENTITY_ID` / `HYPERPAY_ACCESS_TOKEN` / `HYPERPAY_SIGNATURE_SECRET` → فوترة مدى/بطاقات (SAR)
+   - `CV_DISK=s3` + `AWS_*` → تخزين CV دائم على S3/R2/Spaces (وإلا الملفات مؤقتة)
    - `STRIPE_*`, `WHATSAPP_*` → عند الحاجة
 4. الـ migrations تعمل تلقائياً عند الإقلاع (`migrate --force` في entrypoint)
 
 **ملاحظات إنتاجية:**
-- نظام ملفات مؤقت في الخطة المجانية — ملفات CVs المرفوعة تُفقد عند إعادة النشر. استخدم **Cloudflare R2 / AWS S3** (`FILESYSTEM_DISK=s3`).
+- نظام ملفات مؤقت في الخطة المجانية — اضبط `CV_DISK=s3` + `AWS_*` (S3/R2/Spaces) لتخزين CVs دائم؛ `CvStorage` يتعامل مع الأقراص البعيدة شفافة.
 - `BROADCAST_CONNECTION=log` على Render — فعّل خدمة Reverb منفصلة للـ WebSockets.
 - `APP_KEY` يتجدد عند cold starts حالياً — عيّن مفتاحاً ثابتاً في env vars لاستمرارية الجلسات.
+- Horizon يحتاج حزمة `laravel/horizon` + Redis (خطة مدفوعة) — نستخدم `queue:work` على الخطة المجانية.
+- تكاملات Qiwa/Elm تعمل كـ stubs تتحقق من الصيغة — التحقق الفعلي يحتاج بيانات اعتماد API رسمية.
+- الدومينات المخصصة لبوابات التوظيف تحتاج CNAME للتطبيق + الدومين في الإعدادات ← هوية بوابة التوظيف.
 
 ### خارطة الطريق
 
 - [ ] Google Meet / Zoom Server-to-Server API
-- [ ] Stripe webhook → مزامنة الخطط تلقائياً
-- [ ] SSO/SAML + بوابات توظيف بعلامة بيضاء (white-label)
-- [ ] رفع ZIP جماعي للـ CVs
-- [ ] تحليلات متقدمة (time-to-hire, source quality)
+- [ ] بيانات اعتماد Qiwa/Elm API الفعلية (الـ stubs جاهزة)
+- [ ] Horizon + Redis لمراقبة الطوابير (يحتاج خطة مدفوعة)
+- [ ] Sentry لتتبع الأخطاء (`sentry/sentry-laravel`)
+- [ ] SSO/SAML
+- [ ] PWA / تطبيق جوال، اختصارات لوحة المفاتيح، تصدير PDF/Excel
+- [ ] معالج إعداد أولي للمستأجرين الجدد
