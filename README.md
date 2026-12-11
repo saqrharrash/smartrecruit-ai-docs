@@ -1,4 +1,8 @@
-# SmartRecruit AI
+# Smart HR
+
+> **Live Demo**: https://smart-hr-ai-web.onrender.com — `admin@demo.com` / `password`
+>
+> **Careers Portal**: https://smart-hr-ai-web.onrender.com/careers/demo-corp
 
 منصة SaaS ذكية لتتبع المتقدمين (ATS) تعمل بالذكاء الاصطناعي — مبنية بـ **Laravel 13 + PHP 8.4 + PostgreSQL/pgvector + Livewire 4**.
 

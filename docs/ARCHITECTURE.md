@@ -1,4 +1,4 @@
-# SmartRecruit AI — Architecture Document
+# Smart HR — Architecture Document
 
 ## 1. Vision
 
